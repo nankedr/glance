@@ -1,6 +1,25 @@
+# npm, Vite and TypeScript
 node_modules/
-dist/
-target/
-gen/
+/dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Rust and Tauri build outputs
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
+# Local environment and app data
+.env
+.env.*
+!.env.example
+inbox.sqlite
+inbox.sqlite-wal
+inbox.sqlite-shm
+inbox.sqlite-journal
+
+# macOS and local workspace files
 .DS_Store
-.scratch/
+/.scratch/
+/.idea/
+/.vscode/*.local.json
+*.swp
