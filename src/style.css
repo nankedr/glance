@@ -1,21 +1,27 @@
 :root {
   color-scheme: light dark;
-  --accent: #175dc6;
-  --line: #e5e6ea;
-  --quiet: #656974;
-  --hover: #f1f5fb;
+  --accent: #007aff;
+  --line: rgb(0 0 0 / 10%);
+  --quiet: rgb(0 0 0 / 55%);
+  --hover: rgb(0 0 0 / 6%);
+  --control: rgb(0 0 0 / 8%);
+  --surface: rgb(255 255 255 / 32%);
   font:
-    14px -apple-system,
+    13px/1.4 -apple-system,
     BlinkMacSystemFont,
     sans-serif;
-  background: #fff;
-  color: #20232b;
+  color: rgb(0 0 0 / 88%);
+  background: transparent;
 }
 * {
   box-sizing: border-box;
 }
 #app {
   height: 100vh;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  padding: 0 14px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -29,14 +35,14 @@ textarea {
   font: inherit;
 }
 button {
-  cursor: pointer;
+  cursor: default;
   background: transparent;
-  color: var(--accent);
+  color: inherit;
   border: 0;
   padding: 6px 8px;
   border-radius: 6px;
 }
-button:hover {
+button:enabled:hover {
   background: var(--hover);
 }
 button:disabled {
@@ -56,42 +62,87 @@ label {
   align-items: center;
   gap: 6px;
 }
-header,
-footer {
-  padding: 9px 12px;
+header {
+  min-height: 46px;
+  border-bottom: 1px solid var(--line);
 }
 h1 {
-  font-size: 17px;
-  margin: 0 6px;
-  letter-spacing: -0.3px;
+  font-size: 13px;
+  font-weight: 650;
+  margin: 0;
 }
 .right {
   margin-left: auto;
 }
-.plus {
-  font-size: 21px;
-  padding: 1px 5px;
+.count,
+.settings span {
+  color: var(--quiet);
+}
+.icon,
+.platform {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--control);
+}
+.icon svg {
+  width: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon:disabled svg {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 nav {
-  padding: 0 14px;
+  padding: 7px 0;
   border-bottom: 1px solid var(--line);
-  gap: 15px;
+  justify-content: space-between;
 }
 nav button {
-  color: var(--quiet);
-  padding: 7px 5px;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 16px;
 }
-nav button[aria-pressed="true"] {
-  font-weight: 600;
-  border-color: var(--accent);
-  color: inherit;
+.platform {
+  color: var(--quiet);
+}
+.platform svg {
+  width: 17px;
+  fill: currentColor;
+}
+nav button[aria-pressed="true"] .platform {
+  background: var(--accent);
+  color: white;
 }
 footer {
+  min-height: 42px;
   border-top: 1px solid var(--line);
-  gap: 14px;
-  font-size: 13px;
+  gap: 12px;
+}
+footer button:first-child:not(.right),
+header button:first-child,
+nav button:first-child {
+  margin-left: -6px;
+}
+footer button:last-child,
+nav button:last-child {
+  margin-right: -6px;
+}
+footer input {
+  margin: 0;
 }
 main {
   overflow: auto;
@@ -115,10 +166,9 @@ section,
   width: 100%;
   display: flex;
   text-align: left;
-  padding: 12px 16px;
-  gap: 10px;
-  color: inherit;
-  border-radius: 0;
+  padding: 10px 0;
+  gap: 8px;
+  border-radius: 8px;
   line-height: 1.4;
 }
 .entry span {
@@ -141,8 +191,8 @@ section,
 }
 .dot,
 .primary,
-.primary:hover {
-  background: #2466ce;
+.primary:enabled:hover {
+  background: var(--accent);
   color: white;
 }
 .read,
@@ -151,7 +201,7 @@ section,
   font-weight: 400;
 }
 small {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--quiet);
   display: block;
   margin: 3px 0;
@@ -174,19 +224,19 @@ time {
   flex-wrap: wrap;
 }
 article .actions {
-  padding: 0 20px 8px;
+  padding: 0 0 8px 15px;
 }
 .notice {
   max-height: 92px;
   overflow: auto;
   background: var(--hover);
   white-space: pre-line;
-  font-size: 12px;
+  font-size: 11.5px;
   overflow-wrap: anywhere;
 }
 section,
 .settings > * {
-  padding: 16px 18px;
+  padding: 10px 0;
   overflow-wrap: anywhere;
 }
 .settings > * {
@@ -202,7 +252,7 @@ textarea {
   accent-color: var(--accent);
 }
 input[type="number"] {
-  width: 78px;
+  width: 65px;
 }
 textarea,
 input[type="number"],
@@ -223,11 +273,17 @@ textarea {
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #82b7ff;
-    --line: #393a3d;
-    --quiet: #acafb8;
-    --hover: #30343a;
-    background: #222326;
-    color: #eeeef1;
+    --accent: #0a84ff;
+    --line: rgb(255 255 255 / 14%);
+    --quiet: rgb(255 255 255 / 64%);
+    --hover: rgb(255 255 255 / 9%);
+    --control: rgb(255 255 255 / 14%);
+    --surface: rgb(28 28 30 / 36%);
+    color: rgb(255 255 255 / 94%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --surface: Canvas;
   }
 }

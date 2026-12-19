@@ -13,8 +13,13 @@
     "windows": [
       {
         "title": "Glance",
-        "width": 380,
-        "height": 500,
+        "width": 340,
+        "height": 420,
+        "transparent": true,
+        "windowEffects": {
+          "effects": ["liquidGlassRegular", "popover"],
+          "radius": 18
+        },
         "visible": false,
         "decorations": false,
         "resizable": false,

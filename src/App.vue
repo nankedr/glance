@@ -194,13 +194,30 @@ onMounted(async () => {
         ‹ {{ page === "manage" || page === "interval" ? "设置" : "返回" }}
       </button>
       <h1>{{ pages[page] }}</h1>
-      <template v-if="page === 'home'"
-        ><button class="right" @click="refresh()" :disabled="busy">
-          {{ busy ? "刷新中…" : "刷新" }}</button
-        ><button aria-label="添加关注" class="plus" @click="go('add')">
-          ＋
-        </button></template
-      >
+      <template v-if="page === 'home'">
+        <span class="right count">{{ state.count }} 条未读</span>
+        <button
+          class="icon"
+          :aria-label="busy ? '刷新中' : '刷新'"
+          title="刷新"
+          @click="refresh()"
+          :disabled="busy"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13.5 6a5.7 5.7 0 1 0 0 4M13.5 2v4h-4" />
+          </svg>
+        </button>
+        <button
+          aria-label="添加关注"
+          title="添加关注"
+          class="icon"
+          @click="go('add')"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 8h12M8 2v12" />
+          </svg>
+        </button>
+      </template>
     </header>
     <button v-if="message" class="notice" role="status" @click="message = ''">
       {{ message }}

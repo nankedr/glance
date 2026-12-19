@@ -81,12 +81,36 @@ const last = computed(() =>
 );
 </script>
 <template>
-  <nav>
+  <nav aria-label="平台筛选">
     <button
       v-for="k in ['', 'youtube', 'github'] as const"
       :aria-pressed="filter === k"
       @click="filter = k"
     >
+      <span class="platform" aria-hidden="true">
+        <svg v-if="k === 'youtube'" viewBox="0 0 20 20">
+          <path
+            fill-rule="evenodd"
+            d="M1 10C1 3.5 1 3.5 10 3.5S19 3.5 19 10 19 16.5 10 16.5 1 16.5 1 10ZM8 7v6l5-3Z"
+          />
+        </svg>
+        <svg v-else-if="k === 'github'" viewBox="0 0 20 20">
+          <path
+            d="M5 2.5 8 4a12 12 0 0 1 4 0l3-1.5q1 1.8.6 3.6Q17 7.5 17 9q0 4.5-5.4 5.1.9.8.9 1.9v2h-5v-1.4Q4 17.4 3 15q-.4-1-1.6-1.5 1.6-.8 3 1 1 1.3 3.2.5l.8-.9Q3 13.5 3 9q0-1.5 1.4-2.9Q4 4.3 5 2.5Z"
+          />
+        </svg>
+        <svg v-else viewBox="0 0 20 20">
+          <rect
+            v-for="(x, i) in [2, 11, 2, 11]"
+            :key="i"
+            :x="x"
+            :y="i < 2 ? 2 : 11"
+            width="7"
+            height="7"
+            rx="2"
+          />
+        </svg>
+      </span>
       {{ labels[k] }}
     </button>
   </nav>
