@@ -36,8 +36,8 @@ const input = ref(""),
   >([]);
 const platforms: Platform[] = ["github", "youtube"];
 const plan = ref({
-  github: { value: 24, unit: 60 },
-  youtube: { value: 24, unit: 60 },
+  github: { value: 1, unit: 60 },
+  youtube: { value: 1, unit: 60 },
 });
 const removing = ref(""),
   draft = ref<Record<string, string[]>>({});

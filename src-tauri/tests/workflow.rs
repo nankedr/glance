@@ -103,7 +103,8 @@ fn two_independent_schedules_and_migration() -> anyhow::Result<()> {
         app.add(&s, &[kind.into()])?;
         app.refresh(&s.id, now, f, true)?;
     }
-    assert!(app.due(now + 86399)?.is_empty());
+    assert!(app.due(now + 3599)?.is_empty());
+    assert_eq!(app.due(now + 3600)?.len(), 2);
     app.intervals(1440, 360)?;
     for hour in [6, 12, 18] {
         let t = now + hour * 3600;
@@ -197,7 +198,7 @@ fn quota_retries_do_not_shift_platform_preferences() -> anyhow::Result<()> {
     assert_eq!(app.status(1735692000)?[0].next, 1735693200);
     assert!(!app.status(1735692000)?[0].failed);
     app.refresh(&s.id, 1735693200, &Github(0), false)?;
-    assert_eq!(app.status(1735693200)?[0].next, 1735779600);
+    assert_eq!(app.status(1735693200)?[0].next, 1735693200 + 3600);
     Ok(())
 }
 #[test]
