@@ -1,0 +1,12 @@
+BEGIN;
+CREATE TABLE subscriptions(id TEXT PRIMARY KEY, url TEXT UNIQUE, name TEXT, platform TEXT, events TEXT, enabled INTEGER DEFAULT 1, generation INTEGER DEFAULT 1, last_ok INTEGER, retry INTEGER DEFAULT 0, first_error INTEGER, failures INTEGER DEFAULT 0, error TEXT, gap TEXT, attempted INTEGER DEFAULT 0);
+CREATE TABLE sync_state(source TEXT, stream TEXT, data TEXT, PRIMARY KEY(source,stream));
+CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, kind TEXT, title TEXT, url TEXT, at INTEGER, branch TEXT, sha TEXT, read_at INTEGER);
+CREATE INDEX inbox ON entries(read_at, at DESC);
+CREATE INDEX history ON entries(at DESC);
+CREATE TABLE event_keys(source TEXT, key TEXT, entry INTEGER REFERENCES entries(id) ON DELETE SET NULL, PRIMARY KEY(source,key));
+CREATE TABLE pending(source TEXT,sha TEXT,retry INTEGER,attempts INTEGER DEFAULT 0,page INTEGER DEFAULT 1,PRIMARY KEY(source,sha));
+CREATE TABLE settings(key TEXT PRIMARY KEY,value INTEGER);
+INSERT INTO settings VALUES('github',1440),('youtube',1440),('quota',0),('unread',1);
+PRAGMA user_version=1;
+COMMIT;
