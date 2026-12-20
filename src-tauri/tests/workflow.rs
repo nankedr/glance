@@ -471,3 +471,19 @@ fn shorter_longer_manual_and_sleep_use_last_success() -> anyhow::Result<()> {
     assert!(app.due(wake)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn unread_filter_persists_and_round_trips() -> anyhow::Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    let app = Glance::new(file.path())?;
+    assert_eq!(app.export()?["preferences"]["unreadOnly"], true);
+    app.set_unread_only(false)?;
+    drop(app);
+    let app = Glance::new(file.path())?;
+    let cfg = app.export()?;
+    assert_eq!(cfg["preferences"]["unreadOnly"], false);
+    app.set_unread_only(true)?;
+    app.import(cfg, &Router)?;
+    assert_eq!(app.export()?["preferences"]["unreadOnly"], false);
+    Ok(())
+}

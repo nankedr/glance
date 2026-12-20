@@ -4,7 +4,8 @@ import { call, labels, relative, time, type Entry, type State } from "./api";
 const props = defineProps<{ state: State }>();
 const emit = defineEmits<{ add: []; settings: []; error: [message: string] }>();
 const filter = ref<keyof typeof labels>(""),
-  unread = ref(true),
+  unread = computed(() => props.state.preferences.unreadOnly),
+  saving = ref(false),
   rows = ref<Entry[]>([]),
   more = ref(false);
 const expanded = ref(new Set<number>()),
@@ -66,6 +67,16 @@ async function act(row: Entry, operation: "mark" | "open", commit = false) {
     row.unread = operation === "mark" && !row.unread;
   } catch (e) {
     emit("error", String(e));
+  }
+}
+async function setUnread(enabled: boolean) {
+  saving.value = true;
+  try {
+    await call("unreadOnly", { enabled });
+  } catch (e) {
+    emit("error", String(e));
+  } finally {
+    saving.value = false;
   }
 }
 async function all() {
@@ -131,7 +142,7 @@ const last = computed(() =>
       <template v-else
         ><strong>{{ unread ? "暂无新更新" : "暂无历史记录" }}</strong
         ><small>上次刷新 · {{ time(last) }}</small
-        ><button v-if="unread" @click="unread = false">
+        ><button v-if="unread" :disabled="saving" @click="setUnread(false)">
           查看历史
         </button></template
       >
@@ -195,7 +206,13 @@ const last = computed(() =>
   </main>
   <footer>
     <button @click="emit('settings')">设置</button
-    ><label><input type="checkbox" v-model="unread" />仅看未读</label
+    ><label
+      ><input
+        type="checkbox"
+        :checked="unread"
+        :disabled="saving"
+        @click.prevent="setUnread(!unread)"
+      />仅看未读</label
     ><button
       class="right"
       :title="'将' + labels[filter] + '已有更新标为已读'"

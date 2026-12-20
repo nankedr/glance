@@ -57,6 +57,11 @@ impl Glance {
         tx.commit()?;
         Ok(())
     }
+    pub fn set_unread_only(&self, enabled: bool) -> Result<()> {
+        self.db()
+            .execute("UPDATE settings SET value=? WHERE key='unread'", [enabled])?;
+        Ok(())
+    }
     pub fn intervals(&self, github: u32, youtube: u32) -> Result<()> {
         ensure!(github > 0 && youtube > 0, "间隔必须为正整数");
         let mut db = self.db();
@@ -95,8 +100,7 @@ impl Glance {
             self.intervals(i.github.unwrap_or(github), i.youtube.unwrap_or(youtube))?;
         }
         if let Some(u) = cfg.preferences.unread_only {
-            self.db()
-                .execute("UPDATE settings SET value=? WHERE key='unread'", [u])?;
+            self.set_unread_only(u)?;
         }
         Ok(cfg
             .subscriptions

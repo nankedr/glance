@@ -38,6 +38,9 @@ fn changed(app: &AppHandle) {
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Action {
     Status,
+    UnreadOnly {
+        enabled: bool,
+    },
     List {
         platform: String,
         unread: bool,
@@ -97,6 +100,7 @@ fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
                 json!({"sources":core.status(now())?,"preferences":core.export()?["preferences"],"login":app.autolaunch().is_enabled().unwrap_or(false),"count":core.count()?}),
             )
         }
+        Action::UnreadOnly { enabled } => core.set_unread_only(enabled)?,
         Action::List {
             platform,
             unread,

@@ -43,6 +43,6 @@
     "active": true,
     "targets": ["app"],
     "macOS": { "minimumSystemVersion": "12.0" },
-    "icon": ["icons/icon.png"]
+    "icon": ["icons/icon.icns", "icons/icon.png"]
   }
 }
