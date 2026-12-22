@@ -184,7 +184,7 @@ impl Video {
         let event = Event {
             key: format!("v:{}", self.id),
             kind: "video".into(),
-            title: format!("{} · 类型未确认", self.title),
+            title: self.title.clone(),
             url: format!("https://www.youtube.com/watch?v={}", self.id),
             at,
             sha: String::new(),

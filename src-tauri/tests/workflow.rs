@@ -37,7 +37,9 @@ fn only_new_videos_survive_replay_and_restart() -> anyhow::Result<()> {
     drop(app);
     let app = Glance::new(file.path())?;
     app.refresh(&s.id, now + 20, &server, true)?;
-    assert_eq!(app.list("youtube", true, 0, 100)?.len(), 2);
+    let videos = app.list("youtube", true, 0, 100)?;
+    assert_eq!(videos.len(), 2);
+    assert_eq!(videos[0]["title"], "17 edited 17");
     Ok(())
 }
 const REPO: &str = "https://github.com/test/repo";

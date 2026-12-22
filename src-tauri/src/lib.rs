@@ -68,6 +68,10 @@ impl Glance {
             UPDATE settings SET value=20 WHERE key='youtube' AND value=60
                 AND NOT EXISTS(SELECT 1 FROM settings WHERE key='youtube_default_20');
             INSERT OR IGNORE INTO settings VALUES('youtube_default_20',1);
+            UPDATE entries SET title=substr(title,1,length(title)-length(' · 类型未确认'))
+            WHERE kind='video' AND title LIKE '% · 类型未确认'
+                AND NOT EXISTS(SELECT 1 FROM settings WHERE key='youtube_plain_titles');
+            INSERT OR IGNORE INTO settings VALUES('youtube_plain_titles',1);
             COMMIT;",
         )?;
         Ok(Self {
