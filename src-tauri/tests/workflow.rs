@@ -514,6 +514,9 @@ fn youtube_interval_migrates_only_once() -> anyhow::Result<()> {
 
 struct YoutubeApi(bool);
 impl Fetch for YoutubeApi {
+    fn now(&self) -> i64 {
+        1735689618
+    }
     fn youtube_enabled(&self) -> bool {
         true
     }
@@ -563,5 +566,66 @@ fn api_fallback_and_recovery_share_video_ids() -> anyhow::Result<()> {
     );
     app.refresh(&s.id, now + 20, &YoutubeApi(true), true)?;
     assert_eq!(app.count()?, 3);
+    Ok(())
+}
+
+#[test]
+fn backfill_paginates_past_baseline_and_preserves_read_and_schedule() -> anyhow::Result<()> {
+    let app = Glance::new(Path::new(":memory:"))?;
+    let api = YoutubeApi(false);
+    let s = app.preview(CHANNEL, &api)?;
+    app.add(&s, &["video".into()])?;
+    app.refresh(&s.id, api.now(), &api, true)?;
+    let before = app.status(api.now())?.remove(0);
+    assert_eq!(app.count()?, 0);
+    // First page (17,18) already has baseline keys, second page (15,16) does not.
+    assert_eq!(app.backfill(&s.id, 3, &api)?, (4, None));
+    let id = app.list("youtube", true, 0, 10)?[0]["id"].as_i64().unwrap();
+    app.mark(id, true, api.now())?;
+    assert_eq!(app.backfill(&s.id, 7, &api)?, (0, None));
+    assert_eq!(app.count()?, 3);
+    assert_eq!(app.list("youtube", false, 0, 10)?.len(), 4);
+    let after = app.status(api.now())?.remove(0);
+    assert_eq!(
+        (before.last, before.next, before.transport),
+        (after.last, after.next, after.transport)
+    );
+    app.refresh(&s.id, api.now() + 1200, &api, false)?;
+    assert_eq!(app.count()?, 3);
+    assert!(app.backfill(&s.id, 30, &api).is_err());
+    app.change(&s.id, None)?;
+    assert!(app.backfill(&s.id, 3, &api).is_err());
+    Ok(())
+}
+
+#[test]
+fn backfill_limits_time_and_scope_and_reports_fallback() -> anyhow::Result<()> {
+    struct Timed(i64);
+    impl Fetch for Timed {
+        fn now(&self) -> i64 {
+            self.0
+        }
+        fn get(&self, _: &str) -> anyhow::Result<Response> {
+            Ok(Response::ok(feed(15)))
+        }
+    }
+    let app = Glance::new(Path::new(":memory:"))?;
+    let api = YoutubeApi(true);
+    let s = app.preview(CHANNEL, &api)?;
+    app.add(&s, &["video".into()])?;
+    let other = app.preview(
+        "https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9TtA",
+        &Timed(0),
+    )?;
+    app.add(&other, &["video".into()])?;
+    let (added, warning) = app.backfill(&s.id, 1, &Timed(1735689613 + 86400))?;
+    assert_eq!(added, 3);
+    assert!(warning.is_some());
+    assert_eq!(app.backfill(&s.id, 1, &Timed(1735689603))?.0, 3);
+    assert_eq!(app.count()?, 6);
+    let (added, warning) = app.backfill(&s.id, 14, &api)?;
+    assert_eq!(added, 11);
+    assert!(warning.unwrap().contains("API"));
+    assert_eq!(app.backfill(&other.id, 3, &Timed(1735689615))?.0, 15);
     Ok(())
 }

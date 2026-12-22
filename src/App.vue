@@ -12,6 +12,7 @@ import {
 } from "./api";
 import Events from "./Events.vue";
 import Inbox from "./Inbox.vue";
+import Backfill from "./Backfill.vue";
 const pages = {
   home: "Glance",
   settings: "设置",
@@ -19,6 +20,7 @@ const pages = {
   add: "添加关注",
   interval: "同步间隔",
   youtubeKey: "YouTube API",
+  backfill: "补拉历史更新",
 };
 const page = ref<keyof typeof pages>("home"),
   state = ref<State>(),
@@ -78,7 +80,7 @@ function go(p: typeof page.value) {
 }
 function back() {
   go(
-    ["interval", "manage", "youtubeKey"].includes(page.value)
+    ["interval", "manage", "youtubeKey", "backfill"].includes(page.value)
       ? "settings"
       : "home",
   );
@@ -195,7 +197,7 @@ onMounted(async () => {
   await listen("changed", reload);
   await listen("opened", () => {
     session.value++;
-    go("home");
+    if (page.value !== "backfill") go("home");
     reload();
   });
   await reload();
@@ -204,10 +206,16 @@ onMounted(async () => {
 <template>
   <template v-if="state">
     <header>
-      <button v-if="page !== 'home'" @click="back">
+      <button
+        v-if="page !== 'home'"
+        @click="back"
+        :disabled="page === 'backfill' && busy"
+      >
         ‹
         {{
-          ["interval", "manage", "youtubeKey"].includes(page) ? "设置" : "返回"
+          ["interval", "manage", "youtubeKey", "backfill"].includes(page)
+            ? "设置"
+            : "返回"
         }}
       </button>
       <h1>{{ pages[page] }}</h1>
@@ -255,6 +263,9 @@ onMounted(async () => {
       <button @click="go('manage')">
         订阅管理 <span>{{ state.sources.length }}　›</span>
       </button>
+      <button @click="go('backfill')" :disabled="busy">
+        补拉历史更新 <span>›</span>
+      </button>
       <button @click="go('interval')">同步间隔 <span>›</span></button>
       <button @click="go('youtubeKey')">
         YouTube API<span
@@ -279,6 +290,13 @@ onMounted(async () => {
       <button @click="files('export')" :disabled="busy">导出 JSON…</button>
       <button @click="call('quit')">退出 Glance</button>
     </main>
+    <Backfill
+      v-if="page === 'backfill'"
+      :sources="state.sources"
+      :api="state.youtubeKey === 'api'"
+      @done="go('home')"
+      @running="busy = $event"
+    />
     <template v-if="page === 'youtubeKey'">
       <main>
         <section>

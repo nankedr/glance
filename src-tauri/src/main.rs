@@ -64,6 +64,10 @@ enum Action {
         github: u32,
         youtube: u32,
     },
+    Backfill {
+        id: String,
+        days: u32,
+    },
     Refresh {
         id: Option<String>,
     },
@@ -129,6 +133,10 @@ fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             );
             Ok(())
         })?,
+        Action::Backfill { id, days } => {
+            let (added, warning) = core.backfill(&id, days, &state.http)?;
+            output = json!({"added":added,"warning":warning});
+        }
         Action::Refresh { id } => {
             let mut errors = vec![];
             for s in core.status(now())? {

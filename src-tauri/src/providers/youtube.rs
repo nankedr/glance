@@ -117,6 +117,20 @@ pub(super) fn channel(f: &dyn Fetch, key: &str) -> Result<(Source, String)> {
 }
 
 pub(super) fn videos(f: &dyn Fetch, key: &str, previous: &[String]) -> Result<Feed> {
+    Ok(fetch_pages(f, key, Scan::Sync(previous))?.0)
+}
+
+enum Scan<'a> {
+    Sync(&'a [String]),
+    History(i64),
+}
+
+pub(super) fn history(f: &dyn Fetch, key: &str, since: i64) -> Result<(Feed, bool)> {
+    fetch_pages(f, key, Scan::History(since))
+}
+
+// The flag is true when the page limit was reached before the requested boundary.
+fn fetch_pages(f: &dyn Fetch, key: &str, scan: Scan<'_>) -> Result<(Feed, bool)> {
     let (source, uploads) = channel(f, key)?;
     let mut feed = Feed {
         title: source.name,
@@ -135,6 +149,7 @@ pub(super) fn videos(f: &dyn Fetch, key: &str, previous: &[String]) -> Result<Fe
             params.push(("pageToken", &token));
         }
         let data = f.youtube_get("playlistItems", &params)?;
+        let mut newest = None;
         for item in data["items"].as_array().context("上传列表无效")? {
             let details = &item["contentDetails"];
             let id = details["videoId"].as_str().context("缺少视频 ID")?;
@@ -142,7 +157,8 @@ pub(super) fn videos(f: &dyn Fetch, key: &str, previous: &[String]) -> Result<Fe
             let Some(published) = details["videoPublishedAt"].as_str() else {
                 continue;
             };
-            date(published).context("视频发布时间无效")?;
+            let at = date(published).context("视频发布时间无效")?;
+            newest = Some(at.max(newest.unwrap_or(i64::MIN)));
             feed.entry.push(Video {
                 id: id.into(),
                 title: item["snippet"]["title"]
@@ -155,13 +171,18 @@ pub(super) fn videos(f: &dyn Fetch, key: &str, previous: &[String]) -> Result<Fe
                 stream: None,
             });
         }
-        if previous.is_empty() || feed.entry.iter().any(|v| previous.contains(&v.id)) {
-            break;
-        }
-        let Some(next) = data["nextPageToken"].as_str() else {
-            break;
+        let done = match scan {
+            Scan::Sync(previous) => {
+                previous.is_empty() || feed.entry.iter().any(|v| previous.contains(&v.id))
+            }
+            // Scan past overlapping IDs. A whole older page is a better
+            // stopping point than a single out-of-order publication.
+            Scan::History(since) => newest.is_some_and(|at| at < since),
+        };
+        let Some(next) = data["nextPageToken"].as_str().filter(|_| !done) else {
+            return Ok((feed, false));
         };
         token = next.into();
     }
-    Ok(feed)
+    Ok((feed, true))
 }

@@ -152,6 +152,10 @@ fn record(db: &Connection, id: &str, branch: &str, event: &Event, show: bool) ->
     {
         return Ok(());
     }
+    publish_event(db, id, branch, event)
+}
+
+fn publish_event(db: &Connection, id: &str, branch: &str, event: &Event) -> Result<()> {
     let mut entry = None;
     if event.kind == "merged_pr" && !event.sha.is_empty() {
         entry = db

@@ -171,6 +171,27 @@ struct Link {
 fn date(t: &str) -> Result<i64> {
     Ok(chrono::DateTime::parse_from_rfc3339(t)?.timestamp())
 }
+impl Video {
+    fn event(&self, valid: &Regex) -> Result<(Event, bool)> {
+        ensure!(valid.is_match(&self.id), "视频 ID 无效");
+        let at = date(&self.published)?;
+        let skip = self
+            .link
+            .iter()
+            .any(|l| l.href.contains("/shorts/") || l.href.contains("/live/"))
+            || self.stream.is_some()
+            || matches!(self.live.as_deref(), Some("live" | "upcoming" | "replay"));
+        let event = Event {
+            key: format!("v:{}", self.id),
+            kind: "video".into(),
+            title: format!("{} · 类型未确认", self.title),
+            url: format!("https://www.youtube.com/watch?v={}", self.id),
+            at,
+            sha: String::new(),
+        };
+        Ok((event, skip))
+    }
+}
 fn feed_url(key: &str) -> String {
     format!("https://www.youtube.com/feeds/videos.xml?channel_id={key}")
 }
@@ -246,6 +267,62 @@ impl Glance {
         );
         Ok(s)
     }
+    fn rss(&self, key: &str, now: i64, f: &dyn Fetch) -> Result<Feed> {
+        Ok(quick_xml::de::from_str(
+            &self.request(f, &feed_url(key), now)?.body,
+        )?)
+    }
+
+    pub fn backfill(&self, id: &str, days: u32, f: &dyn Fetch) -> Result<(usize, Option<String>)> {
+        ensure!(matches!(days, 1 | 3 | 7 | 14), "请选择 1、3、7 或 14 天");
+        let now = f.now();
+        let since = now - i64::from(days) * 86400;
+        let job = self
+            .status(now)?
+            .into_iter()
+            .find(|job| job.source.id == id && job.source.platform == "youtube")
+            .context("找不到已关注的 YouTube 频道")?;
+        let key = id.strip_prefix("yt:").context("频道 ID 无效")?;
+        let (feed, warning) = if f.youtube_enabled() {
+            match youtube::history(f, key, since) {
+                Ok((feed, truncated)) => (
+                    feed,
+                    truncated.then(|| "已达 250 条上限，可能有遗漏".to_owned()),
+                ),
+                Err(api) => (
+                    self.rss(key, now, f)
+                        .map_err(|rss| anyhow::anyhow!("API：{api}，RSS：{rss}"))?,
+                    Some("API 请求失败，仅补拉 RSS 可见内容".into()),
+                ),
+            }
+        } else {
+            (self.rss(key, now, f)?, Some("仅补拉 RSS 可见内容".into()))
+        };
+        let valid = Regex::new("^[a-zA-Z0-9_-]{11}$")?;
+        let mut added = 0;
+        self.commit_page(&job.source, job.generation, |tx| {
+            for video in feed.entry {
+                let (event, skip) = video.event(&valid)?;
+                if skip || !(since..=now).contains(&event.at) {
+                    continue;
+                }
+                // A baseline key can exist without an inbox row. Only claim
+                // unlinked keys, leaving all existing read states untouched.
+                let claimed = tx.execute(
+                    "INSERT INTO event_keys(source,key) VALUES(?,?)
+                     ON CONFLICT(source,key) DO UPDATE SET entry=NULL
+                     WHERE event_keys.entry IS NULL",
+                    params![id, event.key],
+                )?;
+                if claimed > 0 {
+                    publish_event(tx, id, "", &event)?;
+                    added += 1;
+                }
+            }
+            Ok(())
+        })?;
+        Ok((added, warning))
+    }
     pub(super) fn videos(
         &self,
         s: &Source,
@@ -254,11 +331,7 @@ impl Glance {
         f: &dyn Fetch,
     ) -> Result<()> {
         let key = s.id.strip_prefix("yt:").context("频道 ID 无效")?;
-        let rss = || -> Result<Feed> {
-            Ok(quick_xml::de::from_str(
-                &self.request(f, &feed_url(key), now)?.body,
-            )?)
-        };
+        let rss = || self.rss(key, now, f);
         let (feed, transport) = if f.youtube_enabled() {
             let previous = stream(&self.db(), &s.id, "video")?;
             let anchor = if previous.api_window.is_empty() {
@@ -288,28 +361,13 @@ impl Glance {
             }
             let valid = Regex::new("^[a-zA-Z0-9_-]{11}$")?;
             for v in feed.entry {
-                ensure!(valid.is_match(&v.id), "视频 ID 无效");
-                let at = date(&v.published)?;
-                let skip = v
-                    .link
-                    .iter()
-                    .any(|l| l.href.contains("/shorts/") || l.href.contains("/live/"))
-                    || v.stream.is_some()
-                    || matches!(v.live.as_deref(), Some("live" | "upcoming" | "replay"));
-                let event = Event {
-                    key: format!("v:{}", v.id),
-                    kind: "video".into(),
-                    title: format!("{} · 类型未确认", v.title),
-                    url: format!("https://www.youtube.com/watch?v={}", v.id),
-                    at,
-                    sha: String::new(),
-                };
+                let (event, skip) = v.event(&valid)?;
                 record(
                     tx,
                     &s.id,
                     "",
                     &event,
-                    !skip && state.baseline.is_some_and(|b| at > b),
+                    !skip && state.baseline.is_some_and(|b| event.at > b),
                 )?;
             }
             state.transport = Some(transport.into());
