@@ -55,8 +55,11 @@ function valid(p: Platform) {
     minutes(p) <= 4294967295
   );
 }
+let statusVersion = 0;
 async function reload() {
-  state.value = await call<State>("status");
+  const version = ++statusVersion;
+  const snapshot = await call<State>("status");
+  if (version === statusVersion) state.value = snapshot;
 }
 function go(p: typeof page.value) {
   message.value = "";
@@ -252,7 +255,7 @@ onMounted(async () => {
         {{ warning }} ›
       </button>
       <Inbox
-        :key="session"
+        :session="session"
         :state="state"
         @settings="go('settings')"
         @add="go('add')"

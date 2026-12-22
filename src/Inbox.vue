@@ -1,38 +1,67 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import { call, labels, relative, time, type Entry, type State } from "./api";
-const props = defineProps<{ state: State }>();
+const props = defineProps<{ state: State; session: number }>();
 const emit = defineEmits<{ add: []; settings: []; error: [message: string] }>();
 const filter = ref<keyof typeof labels>(""),
   unread = computed(() => props.state.preferences.unreadOnly),
   saving = ref(false),
   rows = ref<Entry[]>([]),
-  more = ref(false);
+  more = ref(false),
+  loading = ref(false),
+  loaded = ref(false);
 const expanded = ref(new Set<number>()),
   menu = ref<Entry>(),
   pending = ref(false);
 let version = 0;
 async function load(append = false) {
   const current = ++version;
-  const page = await call<Entry[]>("list", {
-    platform: filter.value,
-    unread: unread.value,
-    offset: append
-      ? rows.value.filter((r) => !unread.value || r.unread).length
-      : 0,
-  });
-  if (current !== version) return;
-  if (append) {
-    const ids = new Set(rows.value.map((r) => r.id));
-    rows.value.push(...page.filter((r) => !ids.has(r.id)));
-  } else {
-    rows.value = page;
-    expanded.value.clear();
-    pending.value = false;
+  loading.value = true;
+  try {
+    const page = await call<Entry[]>("list", {
+      platform: filter.value,
+      unread: unread.value,
+      offset: append
+        ? rows.value.filter((r) => !unread.value || r.unread).length
+        : 0,
+    });
+    if (current !== version) return;
+    if (append) {
+      const ids = new Set(rows.value.map((r) => r.id));
+      rows.value.push(...page.filter((r) => !ids.has(r.id)));
+    } else {
+      rows.value = page;
+      expanded.value.clear();
+      pending.value = false;
+    }
+    more.value = page.length === 100;
+    loaded.value = true;
+  } catch (error) {
+    if (current === version) emit("error", String(error));
+  } finally {
+    if (current === version) loading.value = false;
   }
-  more.value = page.length === 100;
 }
-watch([filter, unread], () => load(), { immediate: true });
+// Reopening refreshes the existing inbox without discarding its visible rows.
+watch(
+  () => props.session,
+  () => {
+    menu.value = undefined;
+    if (filter.value) {
+      filter.value = "";
+    } else {
+      load();
+    }
+  },
+);
+watch(
+  [filter, unread],
+  () => {
+    loaded.value = false;
+    load();
+  },
+  { immediate: true },
+);
 watch(
   () => props.state.count,
   (count, old) => {
@@ -129,7 +158,7 @@ const last = computed(() =>
     有新更新，点击加载
   </button>
   <main @click="menu = undefined">
-    <div class="empty" v-if="!rows.length">
+    <div class="empty" v-if="loaded && !rows.length">
       <template v-if="filter"
         ><strong>该平台暂无更新</strong
         ><button @click="filter = ''">查看全部平台</button></template
@@ -202,12 +231,15 @@ const last = computed(() =>
         </div></template
       >
     </article>
-    <button class="wide" v-if="more" @click="load(true)">加载更多</button>
+    <button class="wide" v-if="more" :disabled="loading" @click="load(true)">
+      加载更多
+    </button>
   </main>
   <footer>
     <button @click="emit('settings')">设置</button
     ><label
       ><input
+        class="unread-filter"
         type="checkbox"
         :checked="unread"
         :disabled="saving"
@@ -222,3 +254,31 @@ const last = computed(() =>
     </button>
   </footer>
 </template>
+
+<style scoped>
+.unread-filter {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--quiet);
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+}
+.unread-filter:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.unread-filter:checked::before {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.unread-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+</style>
