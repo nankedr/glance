@@ -18,6 +18,7 @@ export type Subscription = Source & {
   next: number;
   quota: number;
   busy: boolean;
+  transport: string | null;
   error: string | null;
   gap: string | null;
   failed: boolean;
@@ -28,6 +29,7 @@ export type State = {
     syncIntervalMinutes: Record<Platform, number>;
     unreadOnly: boolean;
   };
+  youtubeKey: "rss" | "api" | "locked";
   login: boolean;
   count: number;
 };

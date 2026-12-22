@@ -40,6 +40,10 @@ struct Stream {
     anchor: String,
     #[serde(default)]
     staged: Vec<Event>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    api_window: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transport: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Event {
@@ -59,6 +63,13 @@ impl Glance {
             1 => (),
             _ => bail!("不支持的数据库版本"),
         }
+        db.execute_batch(
+            "BEGIN IMMEDIATE;
+            UPDATE settings SET value=20 WHERE key='youtube' AND value=60
+                AND NOT EXISTS(SELECT 1 FROM settings WHERE key='youtube_default_20');
+            INSERT OR IGNORE INTO settings VALUES('youtube_default_20',1);
+            COMMIT;",
+        )?;
         Ok(Self {
             db: Mutex::new(db),
             github_request: Mutex::default(),

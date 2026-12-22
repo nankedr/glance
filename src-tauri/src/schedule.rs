@@ -6,6 +6,7 @@ pub struct Status {
     pub events: Vec<String>,
     pub last: Option<i64>,
     pub next: i64,
+    pub transport: Option<String>,
     pub error: Option<String>,
     pub gap: Option<String>,
     pub failed: bool,
@@ -17,12 +18,21 @@ pub struct Status {
     pub(crate) generation: i64,
 }
 impl Glance {
+    pub fn schedule_youtube(&self) -> Result<()> {
+        self.db().execute(
+            "UPDATE subscriptions SET retry=1 WHERE enabled AND platform='youtube'",
+            [],
+        )?;
+        Ok(())
+    }
     pub fn status(&self, now: i64) -> Result<Vec<Status>> {
         let db = self.db();
         let mut stmt = db.prepare(
             "SELECT
              id,name,url,platform,events,last_ok,retry,first_error,error,gap,generation,(SELECT
-             min(retry) FROM pending WHERE source=id) FROM subscriptions WHERE
+             min(retry) FROM pending WHERE source=id),
+             (SELECT json_extract(data,'$.transport') FROM sync_state WHERE source=id AND stream='video')
+             FROM subscriptions WHERE
              enabled ORDER BY attempted,id",
         )?;
         let mut rows = stmt.query([])?;
@@ -56,6 +66,7 @@ impl Glance {
                 events: serde_json::from_str(&r.get::<_, String>(4)?)?,
                 last,
                 next,
+                transport: r.get(12)?,
                 error: r.get(8)?,
                 gap: r.get(9)?,
                 failed: r.get::<_, Option<i64>>(7)?.is_some_and(|t| now - t > 1800) && quota <= now,
@@ -93,7 +104,7 @@ impl Glance {
         let generation = job.generation;
         let s = &job.source;
         let retry_regular = stream(&self.db(), id, "retry")?.baseline.is_some();
-        let regular = manual || job.regular <= now || retry_regular;
+        let regular = manual || s.platform == "youtube" || job.regular <= now || retry_regular;
         self.db().execute(
             "UPDATE subscriptions SET attempted=(SELECT max(attempted)+1 FROM
              subscriptions) WHERE id=?",
@@ -152,7 +163,7 @@ impl Glance {
                 }
                 Err(err) => {
                     db.execute(
-                        "UPDATE subscriptions SET retry=?1 + min(3600,60 << min(failures,6))
+                        "UPDATE subscriptions SET retry=?1 + min(CASE WHEN platform='youtube' THEN 1200 ELSE 3600 END,60 << min(failures,6))
              +
              abs(random()%30),first_error=coalesce(first_error,?1),failures=failures+1,error=?2
              WHERE id=?3",

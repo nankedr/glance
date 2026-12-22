@@ -2,7 +2,14 @@ use super::*;
 use regex::Regex;
 use reqwest::{blocking::Client, Url};
 use std::{io::Read, time::Duration};
+mod youtube;
 pub trait Fetch: Sync {
+    fn youtube_enabled(&self) -> bool {
+        false
+    }
+    fn youtube_get(&self, _resource: &str, _params: &[(&str, &str)]) -> Result<Value> {
+        bail!("未配置 YouTube API")
+    }
     fn now(&self) -> i64 {
         chrono::Utc::now().timestamp()
     }
@@ -28,7 +35,7 @@ impl Response {
         }
     }
 }
-pub struct Http(Client);
+pub struct Http(Client, Mutex<youtube::Credential>);
 impl Http {
     pub fn new() -> Result<Self> {
         Ok(Self(
@@ -37,10 +44,17 @@ impl Http {
                 .timeout(Duration::from_secs(18))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?,
+            Mutex::default(),
         ))
     }
 }
 impl Fetch for Http {
+    fn youtube_enabled(&self) -> bool {
+        self.youtube_status() == "api"
+    }
+    fn youtube_get(&self, resource: &str, params: &[(&str, &str)]) -> Result<Value> {
+        self.api_request(resource, params)
+    }
     fn get(&self, url: &str) -> Result<Response> {
         let r = self.0.get(url).send().context("网络请求失败")?;
         let header = |name: &str| {
@@ -185,22 +199,33 @@ impl Glance {
         Ok(r)
     }
     pub fn preview(&self, url: &str, f: &dyn Fetch) -> Result<Source> {
-        let (platform, mut key) = parse(url)?;
+        let (platform, key) = parse(url)?;
         let now = f.now();
         let s = if platform == "youtube" {
-            if key.starts_with('/') {
-                let hint = "无法解析别名，请粘贴频道 ID 链接";
-                let page = self
-                    .request(f, &format!("https://www.youtube.com{key}"), now)
-                    .context(hint)?;
-                key=Regex::new(r#"(?:feeds/videos\.xml\?channel_id=|"externalId":"|itemprop="channelId" content=")(UC[\w-]{22})"#)?.captures(&page.body).context(hint)?[1].into();
-            }
-            let feed: Feed = quick_xml::de::from_str(&self.request(f, &feed_url(&key), now)?.body)?;
-            Source {
-                id: format!("yt:{key}"),
-                name: feed.title,
-                url: format!("https://www.youtube.com/channel/{key}"),
-                platform: platform.into(),
+            let rss = || -> Result<Source> {
+                let mut key = key.clone();
+                if key.starts_with('/') {
+                    let hint = "无法解析别名，请粘贴频道 ID 链接";
+                    let page = self
+                        .request(f, &format!("https://www.youtube.com{key}"), now)
+                        .context(hint)?;
+                    key=Regex::new(r#"(?:feeds/videos\.xml\?channel_id=|"externalId":"|itemprop="channelId" content=")(UC[\w-]{22})"#)?.captures(&page.body).context(hint)?[1].into();
+                }
+                let feed: Feed =
+                    quick_xml::de::from_str(&self.request(f, &feed_url(&key), now)?.body)?;
+                Ok(Source {
+                    id: format!("yt:{key}"),
+                    name: feed.title,
+                    url: format!("https://www.youtube.com/channel/{key}"),
+                    platform: platform.into(),
+                })
+            };
+            if f.youtube_enabled() {
+                youtube::channel(f, &key)
+                    .map(|(source, _)| source)
+                    .or_else(|_| rss())?
+            } else {
+                rss()?
             }
         } else {
             let meta = self.metadata(f, &key, now)?;
@@ -228,15 +253,29 @@ impl Glance {
         now: i64,
         f: &dyn Fetch,
     ) -> Result<()> {
-        let feed: Feed = quick_xml::de::from_str(
-            &self
-                .request(
-                    f,
-                    &feed_url(s.id.strip_prefix("yt:").context("频道 ID 无效")?),
-                    now,
-                )?
-                .body,
-        )?;
+        let key = s.id.strip_prefix("yt:").context("频道 ID 无效")?;
+        let rss = || -> Result<Feed> {
+            Ok(quick_xml::de::from_str(
+                &self.request(f, &feed_url(key), now)?.body,
+            )?)
+        };
+        let (feed, transport) = if f.youtube_enabled() {
+            let previous = stream(&self.db(), &s.id, "video")?;
+            let anchor = if previous.api_window.is_empty() {
+                &previous.window
+            } else {
+                &previous.api_window
+            };
+            match youtube::videos(f, key, anchor) {
+                Ok(feed) => (feed, "YouTube API"),
+                Err(api) => (
+                    rss().map_err(|err| anyhow::anyhow!("API：{api}，RSS：{err}"))?,
+                    "RSS（API 请求失败）",
+                ),
+            }
+        } else {
+            (rss()?, "RSS")
+        };
         self.commit_page(s, generation, |tx| {
             let mut state = stream(tx, &s.id, "video")?;
             let window: Vec<_> = feed.entry.iter().map(|v| v.id.clone()).collect();
@@ -273,7 +312,15 @@ impl Glance {
                     !skip && state.baseline.is_some_and(|b| at > b),
                 )?;
             }
+            state.transport = Some(transport.into());
             if !window.is_empty() {
+                if transport == "YouTube API" {
+                    state.api_window = window.clone();
+                } else if transport == "RSS" {
+                    state.api_window.clear();
+                } else if state.api_window.is_empty() {
+                    state.api_window = state.window.clone();
+                }
                 state.window = window
             }
             state.baseline.get_or_insert(now);

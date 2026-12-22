@@ -254,7 +254,12 @@ textarea {
 input[type="number"] {
   width: 65px;
 }
+input[type="password"] {
+  margin: 8px 0;
+  user-select: text;
+}
 textarea,
+input[type="password"],
 input[type="number"],
 select {
   padding: 6px;

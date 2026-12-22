@@ -18,12 +18,14 @@ const pages = {
   manage: "订阅管理",
   add: "添加关注",
   interval: "同步间隔",
+  youtubeKey: "YouTube API",
 };
 const page = ref<keyof typeof pages>("home"),
   state = ref<State>(),
   message = ref(""),
   busy = ref(false),
   session = ref(0);
+const apiKey = ref("");
 const input = ref(""),
   previews = ref<
     {
@@ -37,7 +39,7 @@ const input = ref(""),
 const platforms: Platform[] = ["github", "youtube"];
 const plan = ref({
   github: { value: 1, unit: 60 },
-  youtube: { value: 1, unit: 60 },
+  youtube: { value: 20, unit: 1 },
 });
 const removing = ref(""),
   draft = ref<Record<string, string[]>>({});
@@ -56,6 +58,7 @@ async function reload() {
 }
 function go(p: typeof page.value) {
   message.value = "";
+  apiKey.value = "";
   page.value = p;
   removing.value = "";
   if (p === "add") {
@@ -75,7 +78,9 @@ function go(p: typeof page.value) {
 }
 function back() {
   go(
-    page.value === "interval" || page.value === "manage" ? "settings" : "home",
+    ["interval", "manage", "youtubeKey"].includes(page.value)
+      ? "settings"
+      : "home",
   );
 }
 async function perform(task: () => Promise<void>) {
@@ -145,6 +150,15 @@ function progress(id: string) {
       ? "待重试 · " + s.error
       : "正在建立基线";
 }
+function updateKey(remove = false) {
+  perform(async () => {
+    await call("youtubeKey", { key: remove ? null : apiKey.value.trim() });
+    go("settings");
+    message.value = remove
+      ? "已移除密钥，使用 RSS"
+      : "连接成功，已保存到钥匙串";
+  });
+}
 function save() {
   perform(async () => {
     await call("intervals", {
@@ -191,7 +205,10 @@ onMounted(async () => {
   <template v-if="state">
     <header>
       <button v-if="page !== 'home'" @click="back">
-        ‹ {{ page === "manage" || page === "interval" ? "设置" : "返回" }}
+        ‹
+        {{
+          ["interval", "manage", "youtubeKey"].includes(page) ? "设置" : "返回"
+        }}
       </button>
       <h1>{{ pages[page] }}</h1>
       <template v-if="page === 'home'">
@@ -239,6 +256,17 @@ onMounted(async () => {
         订阅管理 <span>{{ state.sources.length }}　›</span>
       </button>
       <button @click="go('interval')">同步间隔 <span>›</span></button>
+      <button @click="go('youtubeKey')">
+        YouTube API<span
+          >{{
+            state.youtubeKey === "api"
+              ? "已配置"
+              : state.youtubeKey === "locked"
+                ? "钥匙串不可用"
+                : "使用 RSS"
+          }}　›</span
+        >
+      </button>
       <label
         >登录时启动<input
           type="checkbox"
@@ -251,6 +279,50 @@ onMounted(async () => {
       <button @click="files('export')" :disabled="busy">导出 JSON…</button>
       <button @click="call('quit')">退出 Glance</button>
     </main>
+    <template v-if="page === 'youtubeKey'">
+      <main>
+        <section>
+          <label for="api-key">YouTube Data API v3 密钥</label>
+          <input
+            id="api-key"
+            class="wide"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            v-model="apiKey"
+            :disabled="busy"
+            :placeholder="
+              state.youtubeKey === 'api'
+                ? '已保存，粘贴新密钥可替换'
+                : '粘贴 API Key'
+            "
+          />
+          <small
+            >密钥仅保存在本机钥匙串，不随 JSON 导出。未配置或 API 请求失败时使用
+            RSS。</small
+          >
+          <small v-if="state.youtubeKey === 'locked'"
+            >无法读取钥匙串，当前使用 RSS。请解锁后重启 Glance。</small
+          >
+        </section>
+      </main>
+      <footer>
+        <button
+          v-if="state.youtubeKey === 'api'"
+          :disabled="busy"
+          @click="updateKey(true)"
+        >
+          移除密钥
+        </button>
+        <button
+          class="right primary"
+          :disabled="busy || !apiKey.trim()"
+          @click="updateKey()"
+        >
+          {{ busy ? "测试中…" : "测试并保存" }}
+        </button>
+      </footer>
+    </template>
     <template v-if="page === 'interval'">
       <main>
         <section v-for="p in platforms">
@@ -335,6 +407,7 @@ onMounted(async () => {
                 : "即将刷新"
           }}</small
         >
+        <small v-if="s.transport">上次来源　{{ s.transport }}</small>
         <small v-if="s.error">{{ s.error }}</small><small v-if="s.gap">{{
           s.gap
         }}</small>

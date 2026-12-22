@@ -38,6 +38,9 @@ fn changed(app: &AppHandle) {
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Action {
     Status,
+    YoutubeKey {
+        key: Option<String>,
+    },
     UnreadOnly {
         enabled: bool,
     },
@@ -97,8 +100,12 @@ fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
     match action {
         Action::Status => {
             return Ok(
-                json!({"sources":core.status(now())?,"preferences":core.export()?["preferences"],"login":app.autolaunch().is_enabled().unwrap_or(false),"count":core.count()?}),
+                json!({"youtubeKey":state.http.youtube_status(),"sources":core.status(now())?,"preferences":core.export()?["preferences"],"login":app.autolaunch().is_enabled().unwrap_or(false),"count":core.count()?}),
             )
+        }
+        Action::YoutubeKey { key } => {
+            state.http.set_youtube_key(key)?;
+            core.schedule_youtube()?;
         }
         Action::UnreadOnly { enabled } => core.set_unread_only(enabled)?,
         Action::List {
@@ -203,9 +210,11 @@ fn main() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let dir = app.path().app_data_dir()?;
             fs::create_dir_all(&dir)?;
+            let http = Http::new()?;
+            http.load_youtube_key();
             app.manage(Desktop {
                 core: Glance::new(&dir.join("inbox.sqlite"))?,
-                http: Http::new()?,
+                http,
                 dialog: AtomicBool::new(false),
             });
             TrayIconBuilder::with_id("glance")

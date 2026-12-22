@@ -103,7 +103,8 @@ fn two_independent_schedules_and_migration() -> anyhow::Result<()> {
         app.add(&s, &[kind.into()])?;
         app.refresh(&s.id, now, f, true)?;
     }
-    assert!(app.due(now + 3599)?.is_empty());
+    assert!(app.due(now + 1199)?.is_empty());
+    assert_eq!(app.due(now + 1200)?, vec!["yt:UC_x5XG1OV2P6uZZ5FSM9Ttw"]);
     assert_eq!(app.due(now + 3600)?.len(), 2);
     app.intervals(1440, 360)?;
     for hour in [6, 12, 18] {
@@ -485,5 +486,82 @@ fn unread_filter_persists_and_round_trips() -> anyhow::Result<()> {
     app.set_unread_only(true)?;
     app.import(cfg, &Router)?;
     assert_eq!(app.export()?["preferences"]["unreadOnly"], false);
+    Ok(())
+}
+
+#[test]
+fn youtube_interval_migrates_only_once() -> anyhow::Result<()> {
+    for old in [60, 35] {
+        let file = tempfile::NamedTempFile::new()?;
+        let db = rusqlite::Connection::open(file.path())?;
+        db.execute_batch(include_str!("../src/schema.sql"))?;
+        db.execute("UPDATE settings SET value=? WHERE key='youtube'", [old])?;
+        drop(db);
+        let app = Glance::new(file.path())?;
+        assert_eq!(
+            app.export()?["preferences"]["syncIntervalMinutes"]["youtube"],
+            if old == 60 { 20 } else { old }
+        );
+        app.intervals(45, 60)?;
+        drop(app);
+        assert_eq!(
+            Glance::new(file.path())?.export()?["preferences"]["syncIntervalMinutes"],
+            json!({"github":45,"youtube":60})
+        );
+    }
+    Ok(())
+}
+
+struct YoutubeApi(bool);
+impl Fetch for YoutubeApi {
+    fn youtube_enabled(&self) -> bool {
+        true
+    }
+    fn get(&self, url: &str) -> anyhow::Result<Response> {
+        assert!(self.0 && url.contains("feeds/videos.xml"));
+        Ok(Response::ok(feed(17)))
+    }
+    fn youtube_get(&self, resource: &str, params: &[(&str, &str)]) -> anyhow::Result<Value> {
+        if resource == "channels" {
+            return Ok(
+                json!({"items":[{"id":"UC_x5XG1OV2P6uZZ5FSM9Ttw","snippet":{"title":"Testing"},"contentDetails":{"relatedPlaylists":{"uploads":"uploads"}}}]}),
+            );
+        }
+        assert_eq!(resource, "playlistItems");
+        assert!(params.contains(&("playlistId", "uploads")));
+        anyhow::ensure!(!self.0, "HTTP 403");
+        let item = |i| json!({"snippet":{"title":"Test"},"contentDetails":{"videoId":format!("video{i:06}"),"videoPublishedAt":format!("2025-01-01T00:00:{i:02}Z")}});
+        Ok(if params.contains(&("pageToken", "more")) {
+            json!({"items":[item(16),item(15)]})
+        } else {
+            json!({"items":[item(18),item(17)],"nextPageToken":"more"})
+        })
+    }
+}
+#[test]
+fn api_fallback_and_recovery_share_video_ids() -> anyhow::Result<()> {
+    let app = Glance::new(Path::new(":memory:"))?;
+    let now = 1735689615;
+    let s = app.preview(
+        "https://www.youtube.com/@GoogleDevelopers",
+        &YoutubeApi(false),
+    )?;
+    app.add(&s, &["video".into()])?;
+    app.refresh(&s.id, now, &Server(Mutex::new(feed(15))), true)?;
+    app.schedule_youtube()?;
+    app.refresh(&s.id, now + 5, &YoutubeApi(true), false)?;
+    assert_eq!(app.count()?, 2);
+    assert_eq!(
+        app.status(now)?[0].transport.as_deref(),
+        Some("RSS（API 请求失败）")
+    );
+    app.refresh(&s.id, now + 10, &YoutubeApi(false), true)?;
+    assert_eq!(app.count()?, 3);
+    assert_eq!(
+        app.status(now)?[0].transport.as_deref(),
+        Some("YouTube API")
+    );
+    app.refresh(&s.id, now + 20, &YoutubeApi(true), true)?;
+    assert_eq!(app.count()?, 3);
     Ok(())
 }
